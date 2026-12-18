@@ -1,0 +1,1560 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>Khu lưu niệm Cát Tường - Mô hình 3D Tương tác</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Three.js r128 & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: #0b1120;
+      color: #f8fafc;
+      user-select: none;
+      -webkit-user-select: none;
+      overscroll-behavior: none;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      touch-action: none;
+    }
+    #canvas-container canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      touch-action: none;
+    }
+
+    /* Safe-area positioning helpers for notched phones & tablets */
+    .safe-top-left {
+      top: max(0.75rem, env(safe-area-inset-top));
+      left: max(0.75rem, env(safe-area-inset-left));
+    }
+    .safe-top-right {
+      top: max(0.75rem, env(safe-area-inset-top));
+      right: max(0.75rem, env(safe-area-inset-right));
+    }
+    .safe-bottom-left {
+      bottom: max(0.75rem, env(safe-area-inset-bottom));
+      left: max(0.75rem, env(safe-area-inset-left));
+      right: max(0.75rem, env(safe-area-inset-right));
+    }
+    @media (min-width: 640px) {
+      .safe-top-left { top: 1rem; left: 1rem; }
+      .safe-top-right { top: 1rem; right: 1rem; }
+      .safe-bottom-left { bottom: 1rem; left: 1rem; right: auto; }
+    }
+
+    /* Custom scrollbar for side panel */
+    .custom-scroll {
+      -webkit-overflow-scrolling: touch;
+    }
+    .custom-scroll::-webkit-scrollbar { width: 5px; }
+    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 999px; }
+
+    /* 3D Floating HTML Pins */
+    .pin-marker {
+      position: fixed;
+      top: 0;
+      left: 0;
+      transform: translate(-50%, -100%);
+      z-index: 10;
+      pointer-events: auto;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px 3px 4px;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.86);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease, opacity 0.2s ease;
+      white-space: nowrap;
+      will-change: transform;
+    }
+    .pin-marker:hover {
+      background: rgba(30, 41, 59, 0.96);
+      border-color: rgba(255, 255, 255, 0.7);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6);
+      z-index: 25;
+    }
+    .pin-marker.active {
+      background: rgba(30, 41, 59, 0.98);
+      border-color: #ffffff;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.4), 0 12px 28px rgba(0, 0, 0, 0.65);
+      z-index: 30;
+    }
+    .pin-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: #ffffff;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+      flex-shrink: 0;
+    }
+    .pin-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #f1f5f9;
+      letter-spacing: 0.01em;
+    }
+
+    /* Compact pins on phones */
+    @media (max-width: 639px) {
+      .pin-marker {
+        gap: 4px;
+        padding: 2px 7px 2px 3px;
+      }
+      .pin-num {
+        width: 18px;
+        height: 18px;
+        font-size: 9.5px;
+      }
+      .pin-label {
+        font-size: 10px;
+      }
+    }
+
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.84);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+    .zone-item {
+      transition: all 0.2s ease;
+    }
+    .zone-item:hover {
+      background: rgba(51, 65, 85, 0.65);
+    }
+    @media (hover: hover) {
+      .zone-item:hover {
+        transform: translateX(-2px);
+      }
+    }
+    .zone-item.active {
+      background: rgba(30, 58, 138, 0.65);
+      border-color: rgba(96, 165, 250, 0.7);
+      box-shadow: inset 0 0 0 1px rgba(147, 197, 253, 0.25);
+    }
+
+    /* Collapsed width adjustment on mobile so top-left and top-right never collide */
+    #info-panel.is-collapsed {
+      width: auto;
+      max-width: calc(56vw - 1rem);
+    }
+    #zones-panel.is-collapsed {
+      width: auto;
+      max-width: calc(44vw - 1rem);
+    }
+    @media (min-width: 640px) {
+      #info-panel.is-collapsed,
+      #zones-panel.is-collapsed {
+        max-width: 300px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Three.js Canvas Container -->
+  <div id="canvas-container"></div>
+
+  <!-- Floating 3D Labels Layer -->
+  <div id="pins-layer" class="fixed inset-0 pointer-events-none z-10 overflow-hidden"></div>
+
+  <!-- Top-Left Info Card -->
+  <header id="info-panel" class="fixed safe-top-left z-30 w-[calc(100vw-1.5rem)] max-w-[290px] sm:max-w-[300px] glass-panel rounded-2xl p-3.5 sm:p-4 transition-all duration-300">
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0">
+        <h1 class="text-sm sm:text-lg font-extrabold tracking-tight text-white leading-snug truncate">
+          Khu lưu niệm Cát Tường
+        </h1>
+        <p id="info-subtitle" class="text-[11px] sm:text-xs text-slate-300 mt-0.5 font-medium truncate">
+          Xã Bình Mỹ, tỉnh Ninh Bình
+        </p>
+      </div>
+      <button id="btn-toggle-info" type="button" aria-expanded="true" title="Thu gọn / Mở rộng thông tin"
+        class="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-700/70 transition flex-shrink-0 cursor-pointer">
+        <svg id="icon-toggle-info" class="w-4 h-4 transition-transform duration-300" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+        </svg>
+      </button>
+    </div>
+    <div id="info-body" class="transition-all duration-300">
+      <div class="mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-950/80 border border-blue-400/30 text-[10.5px] sm:text-[11px] font-semibold text-blue-200">
+        <span>Tỷ lệ 1/100</span>
+        <span class="opacity-50">•</span>
+        <span>Đế 60 cm × 90 cm</span>
+      </div>
+
+      <div class="mt-3 flex items-center gap-2">
+        <button id="btn-reset" type="button"
+          class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white text-xs font-semibold transition shadow-lg shadow-blue-900/40 cursor-pointer">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5" />
+          </svg>
+          Toàn cảnh
+        </button>
+        <button id="btn-toggle-labels" type="button"
+          class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-slate-700/80 hover:bg-slate-600 active:scale-[0.98] text-slate-100 text-xs font-semibold transition border border-slate-500/30 cursor-pointer">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+          </svg>
+          <span id="toggle-labels-text">Ẩn nhãn</span>
+        </button>
+      </div>
+      <p class="mt-2.5 text-[10.5px] text-slate-400 leading-relaxed hidden sm:block">
+        Kéo chuột để xoay • Cuộn để phóng to/thu nhỏ • Chuột phải để di chuyển. Bấm vào số hoặc nhãn để xem chi tiết.
+      </p>
+      <p class="mt-2 text-[10px] text-slate-400 leading-relaxed sm:hidden">
+        1 ngón xoay • 2 ngón phóng to/di chuyển. Chạm vào số hoặc nhãn để xem chi tiết.
+      </p>
+    </div>
+  </header>
+
+  <!-- Right-Side Panel: Phân khu chức năng -->
+  <aside id="zones-panel" class="fixed safe-top-right z-30 w-[calc(100vw-1.5rem)] max-w-[260px] sm:w-64 max-h-[calc(100dvh-2rem)] flex flex-col glass-panel rounded-2xl p-3 sm:p-3.5 transition-all duration-300">
+    <div class="flex items-center justify-between gap-2 pb-2.5 mb-2 border-b border-slate-700/70" id="zones-panel-header">
+      <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+        <h2 class="text-xs sm:text-sm font-bold text-blue-300 tracking-wide truncate">Phân khu</h2>
+        <span class="text-[10px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700 flex-shrink-0">10</span>
+      </div>
+      <button id="btn-toggle-zones" type="button" aria-expanded="true" title="Thu gọn / Mở rộng danh sách"
+        class="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-700/70 transition flex-shrink-0 cursor-pointer">
+        <svg id="icon-toggle-zones" class="w-4 h-4 transition-transform duration-300" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+        </svg>
+      </button>
+    </div>
+    <div id="zones-list" class="flex flex-col gap-1 overflow-y-auto custom-scroll pr-0.5 max-h-[55dvh] sm:max-h-none transition-all duration-300"></div>
+  </aside>
+
+  <!-- Bottom-Left Detail Popup Card (responsive bottom sheet on mobile) -->
+  <section id="detail-card" class="fixed safe-bottom-left z-40 sm:max-w-sm max-h-[46dvh] sm:max-h-[65dvh] overflow-y-auto custom-scroll glass-panel rounded-2xl p-3.5 sm:p-4 hidden transition-all duration-300">
+    <div class="flex items-start justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span id="detail-badge" class="w-7 h-7 rounded-full flex items-center justify-center text-sm font-extrabold text-white shadow-md flex-shrink-0">1</span>
+        <div class="min-w-0">
+          <h3 id="detail-title" class="text-sm sm:text-base font-bold text-white leading-tight truncate">Tên phân khu</h3>
+          <p id="detail-subtitle" class="text-[11px] font-medium text-sky-300 mt-0.5">Đặc điểm kiến trúc</p>
+        </div>
+      </div>
+      <button id="btn-close-detail" type="button" aria-label="Đóng chi tiết"
+        class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/70 transition cursor-pointer flex-shrink-0">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <p id="detail-desc" class="mt-2.5 text-xs text-slate-200 leading-relaxed"></p>
+
+    <ul id="detail-specs" class="mt-2.5 space-y-1 text-[11.5px] text-slate-300 border-t border-slate-700/70 pt-2.5"></ul>
+
+    <div class="mt-3 px-3 py-2 rounded-xl bg-blue-950/60 border border-blue-400/20 text-[11px] text-blue-200 leading-snug">
+      <span class="font-bold text-amber-300">Ý nghĩa:</span> Địa chỉ đỏ, giáo dục truyền thống “Uống nước nhớ nguồn”.
+    </div>
+  </section>
+
+  <!-- Main Three.js Application -->
+  <script>
+    (function () {
+      'use strict';
+
+      const isMobileDevice = () => window.innerWidth < 768;
+
+      // ============================================================
+      // 1. DỮ LIỆU 10 PHÂN KHU CHỨC NĂNG & GÓC CAMERA ZOOM
+      // ============================================================
+      const ZONES = [
+        {
+          id: 1,
+          name: 'Khu đền thờ (Cát Tường)',
+          shortLabel: 'Nhà tưởng niệm (Cát Tường)',
+          color: '#f97316',
+          subtitle: 'Công trình trung tâm linh thiêng',
+          description: 'Ngôi đền thờ chính tọa lạc tại vị trí cao nhất phía Bắc (cuối trục thần đạo), tôn nghiêm và cân xứng.',
+          specs: [
+            'Kiến trúc truyền thống: 7 gian 2 chái.',
+            'Hai tầng mái cong lợp ngói đỏ, đầu đao uốn lượn.',
+            'Nền đá cao tôn nghiêm với bậc tam cấp dẫn lên chính diện.',
+            'Hệ cột gỗ nâu đỏ, cửa bức bàn cổ kính.'
+          ],
+          pinPos: new THREE.Vector3(0, 12.5, -28),
+          camPos: new THREE.Vector3(0, 15, -2),
+          target: new THREE.Vector3(0, 4.5, -28)
+        },
+        {
+          id: 2,
+          name: 'Sân và thảm cỏ',
+          shortLabel: 'Sân và thảm cỏ',
+          color: '#eab308',
+          subtitle: 'Không gian nghi lễ đối xứng',
+          description: 'Khoảng sân rộng trước đền thờ với trục đường lát gạch đỏ dẫn thẳng từ Nghi môn đá lên bậc thềm chính điện.',
+          specs: [
+            'Trục thần đạo trung tâm lát gạch đỏ bền đẹp.',
+            'Hai thảm cỏ xanh hình chữ nhật đối xứng hai bên.',
+            'Viền bó vỉa đá xám gọn gàng, lối đi dạo bao quanh.'
+          ],
+          pinPos: new THREE.Vector3(-8.5, 4.2, -13.5),
+          camPos: new THREE.Vector3(16, 17, 1),
+          target: new THREE.Vector3(0, 1.0, -13.5)
+        },
+        {
+          id: 3,
+          name: 'Đường giao thông',
+          shortLabel: 'Đường giao thông',
+          color: '#8b5cf6',
+          subtitle: 'Trục kết nối ngang',
+          description: 'Tuyến đường nhựa trải dài theo phương ngang, phân tách hài hòa giữa khu sân tưởng niệm phía trước và khu đền thờ phía sau.',
+          specs: [
+            'Mặt đường nhựa xám đậm phẳng phiu.',
+            'Vạch kẻ tim đường nét đứt màu trắng rõ nét.',
+            'Kết nối trực tiếp hai cổng nghi lễ đối diện nhau.'
+          ],
+          pinPos: new THREE.Vector3(0, 3.8, 0.5),
+          camPos: new THREE.Vector3(24, 15, 16),
+          target: new THREE.Vector3(0, 0.5, 0.5)
+        },
+        {
+          id: 4,
+          name: 'Khu sân vườn',
+          shortLabel: 'Khu sân vườn',
+          color: '#65a30d',
+          subtitle: 'Cảnh quan cây xanh hai bên',
+          description: 'Hệ thống bồn cây, thảm cỏ và hàng cây xanh được bố trí dọc theo hai biên Đông – Tây tạo không gian xanh mát, thanh tịnh.',
+          specs: [
+            'Cây bóng mát và cây tán cao xếp lớp dọc tường rào.',
+            'Bồn hoa, thảm cỏ bao quanh khuôn viên sân trước và sân sau.',
+            'Giúp điều hòa vi khí hậu và tạo chiều sâu kiến trúc.'
+          ],
+          pinPos: new THREE.Vector3(21, 7.5, -13),
+          camPos: new THREE.Vector3(36, 18, 8),
+          target: new THREE.Vector3(18, 3.0, -13)
+        },
+        {
+          id: 5,
+          name: 'Nhà bia',
+          shortLabel: 'Nhà bia',
+          color: '#ea580c',
+          subtitle: 'Phương đình hai tầng mái cong',
+          description: 'Công trình lưu giữ bia đá ghi dấu lịch sử và truyền thống cách mạng, nằm bên phải trục chính của sân trước.',
+          specs: [
+            'Kiểu dáng phương đình (mặt bằng vuông truyền thống).',
+            'Hai tầng mái cong lợp ngói đỏ, bờ nóc đắp nổi.',
+            'Bậc tam cấp đá dẫn lên nền, 4 cột son đỏ, bên trong đặt bia đá.'
+          ],
+          pinPos: new THREE.Vector3(11.5, 9.2, 17),
+          camPos: new THREE.Vector3(22, 10, 32),
+          target: new THREE.Vector3(11.5, 3.2, 17)
+        },
+        {
+          id: 6,
+          name: 'Cây đa Bác Hồ',
+          shortLabel: 'Cây đa Bác Hồ',
+          color: '#f59e0b',
+          subtitle: 'Di tích lịch sử – Biểu tượng xanh',
+          description: 'Cây đa cổ thụ bề thế tán rộng tỏa bóng mát bên trái sân trước, gắn liền với kỷ niệm và tình cảm của nhân dân với Bác Hồ.',
+          specs: [
+            'Thân cây đa nhánh vững chãi với hệ rễ phụ đặc trưng.',
+            'Tán lá xanh rậm rạp nhiều tầng, độ che phủ lớn.',
+            'Trồng trong bồn cỏ vuông trang trọng kèm các tiểu cảnh bao quanh.'
+          ],
+          pinPos: new THREE.Vector3(-13.5, 13.8, 17),
+          camPos: new THREE.Vector3(-28, 14, 34),
+          target: new THREE.Vector3(-13.5, 5.2, 17)
+        },
+        {
+          id: 7,
+          name: 'Hồ súng',
+          shortLabel: 'Hồ súng',
+          color: '#22c55e',
+          subtitle: 'Điểm nhấn mặt nước trung tâm',
+          description: 'Hồ nước hình tròn đặt giữa sân trước, phản chiếu trời xanh và làm dịu cảnh quan kiến trúc đá – gạch xung quanh.',
+          specs: [
+            'Thành hồ xây đá xám hình tròn tinh tế.',
+            'Mặt nước trong xanh với các khóm lá sen, lá súng.',
+            'Hoa súng hồng và trắng nở rải rác tạo vẻ thanh khiết.'
+          ],
+          pinPos: new THREE.Vector3(-1.5, 3.2, 17),
+          camPos: new THREE.Vector3(6, 12, 30),
+          target: new THREE.Vector3(-1.5, 0.8, 17)
+        },
+        {
+          id: 8,
+          name: 'Tường rào, cổng chính',
+          shortLabel: 'Nghi môn & Bình phong đá',
+          color: '#10b981',
+          subtitle: 'Hệ thống tường bao & cổng đá',
+          description: 'Hệ thống tường rào đá bao quanh toàn bộ khuôn viên, kết hợp cổng chính ven sông và cụm Nghi môn đá – Bình phong đá uy nghi.',
+          specs: [
+            'Nghi môn đá: 10 cột trụ cân xứng đặt phía trước sân đền.',
+            'Bình phong đá: cao 3 m, dài 9 m chạm khắc trang trọng.',
+            'Cổng chính phía sông gồm 4 trụ đá lớn đối xứng qua trục giữa.'
+          ],
+          pinPos: new THREE.Vector3(0, 6.2, -5.5),
+          camPos: new THREE.Vector3(14, 11, 10),
+          target: new THREE.Vector3(0, 2.2, -5.5)
+        },
+        {
+          id: 9,
+          name: 'Sông Sắt',
+          shortLabel: 'Sông Sắt',
+          color: '#0ea5e9',
+          subtitle: 'Cảnh quan thủy tụ phía Nam',
+          description: 'Dòng sông Sắt hiền hòa chảy ngang phía trước mặt tiền khu lưu niệm, tạo thế "minh đường tụ thủy" đẹp mắt.',
+          specs: [
+            'Mặt sông xanh biếc với hiệu ứng gợn sóng lấp lánh nhẹ.',
+            'Bờ kè xanh mướt với hàng cây bụi sát chân tường rào.',
+            'Góp phần tôn lên vẻ cổ kính, thơ mộng của toàn bộ quần thể.'
+          ],
+          pinPos: new THREE.Vector3(0, 2.5, 34),
+          camPos: new THREE.Vector3(22, 16, 54),
+          target: new THREE.Vector3(0, 0.5, 33)
+        },
+        {
+          id: 10,
+          name: 'Hồ bán nguyệt',
+          shortLabel: 'Hồ bán nguyệt',
+          color: '#14b8a6',
+          subtitle: 'Yếu tố phong thủy tụ thủy sinh khí',
+          description: 'Ngay phía sau bình phong đá, trên trục thần đạo hướng về Khu đền thờ.',
+          specs: [
+            'Thiết kế theo kiến trúc truyền thống hình bán nguyệt với thành đá bo tròn trắng xám.',
+            'Mặt nước xanh ngọc phẳng lặng điểm xuyết lá súng và hoa súng hồng.',
+            'Ý nghĩa: Yếu tố phong thủy tụ thủy sinh khí, tạo không gian thanh tịnh, điều hòa cảnh quan và tăng vẻ trang nghiêm trước điện thờ.'
+          ],
+          pinPos: new THREE.Vector3(0, 3.0, -9.2),
+          camPos: new THREE.Vector3(7.5, 8.8, -1.2),
+          target: new THREE.Vector3(0, 0.6, -9.0)
+        }
+      ];
+
+      function getDefaultCam() {
+        const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+        if (aspect < 0.75) {
+          return {
+            pos: new THREE.Vector3(0, 74, 118),
+            target: new THREE.Vector3(0, 2, 2)
+          };
+        } else if (aspect < 1.15) {
+          return {
+            pos: new THREE.Vector3(0, 60, 96),
+            target: new THREE.Vector3(0, 2, 2)
+          };
+        }
+        return {
+          pos: new THREE.Vector3(0, 48, 72),
+          target: new THREE.Vector3(0, 2, 2)
+        };
+      }
+
+      function adjustCamForScreen(camPos, target) {
+        const aspect = window.innerWidth / Math.max(window.innerHeight, 1);
+        if (aspect >= 1.15) return camPos.clone();
+        const factor = aspect < 0.75 ? 1.48 : 1.24;
+        const offset = camPos.clone().sub(target).multiplyScalar(factor);
+        return target.clone().add(offset);
+      }
+
+      const initialCam = getDefaultCam();
+
+      // ============================================================
+      // 2. KHỞI TẠO THREE.JS SCENE, CAMERA, RENDERER & CONTROLS
+      // ============================================================
+      const container = document.getElementById('canvas-container');
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color('#0c1526');
+      scene.fog = new THREE.FogExp2('#0c1526', 0.0036);
+
+      const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.5, 450);
+      camera.position.copy(initialCam.pos);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      container.appendChild(renderer.domElement);
+
+      const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.target.copy(initialCam.target);
+      controls.minDistance = 8;
+      controls.maxDistance = 175;
+      controls.maxPolarAngle = Math.PI / 2 - 0.05;
+      controls.touches = {
+        ONE: THREE.TOUCH.ROTATE,
+        TWO: THREE.TOUCH.DOLLY_PAN
+      };
+      controls.update();
+
+      // Ánh sáng
+      const hemiLight = new THREE.HemisphereLight('#e0f2fe', '#334155', 0.72);
+      hemiLight.position.set(0, 60, 0);
+      scene.add(hemiLight);
+
+      const sunLight = new THREE.DirectionalLight('#fff8eb', 1.25);
+      sunLight.position.set(42, 68, 48);
+      sunLight.castShadow = true;
+      const shadowRes = isMobileDevice() ? 1024 : 2048;
+      sunLight.shadow.mapSize.width = shadowRes;
+      sunLight.shadow.mapSize.height = shadowRes;
+      sunLight.shadow.camera.near = 10;
+      sunLight.shadow.camera.far = 180;
+      const d = 56;
+      sunLight.shadow.camera.left = -d;
+      sunLight.shadow.camera.right = d;
+      sunLight.shadow.camera.top = d;
+      sunLight.shadow.camera.bottom = -d;
+      sunLight.shadow.bias = -0.0005;
+      scene.add(sunLight);
+
+      const rimLight = new THREE.DirectionalLight('#93c5fd', 0.35);
+      rimLight.position.set(-45, 30, -40);
+      scene.add(rimLight);
+
+      // Nhóm vật liệu dùng chung
+      const MATS = {
+        woodFrame: new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.55, metalness: 0.08 }),
+        groundBase: new THREE.MeshStandardMaterial({ color: '#e2d9c8', roughness: 0.9 }),
+        courtyardBrick: new THREE.MeshStandardMaterial({ color: '#e5a989', roughness: 0.85 }),
+        redBrickPath: new THREE.MeshStandardMaterial({ color: '#c45b43', roughness: 0.78 }),
+        lawnGreen: new THREE.MeshStandardMaterial({ color: '#58b337', roughness: 0.88 }),
+        lawnDark: new THREE.MeshStandardMaterial({ color: '#459629', roughness: 0.9 }),
+        stoneLight: new THREE.MeshStandardMaterial({ color: '#d6dce5', roughness: 0.72 }),
+        stoneMid: new THREE.MeshStandardMaterial({ color: '#a8b2c1', roughness: 0.78 }),
+        stoneDark: new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.8 }),
+        asphalt: new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.88 }),
+        roadLine: new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.5 }),
+        waterRiver: new THREE.MeshStandardMaterial({
+          color: '#2b5f66',
+          roughness: 0.14,
+          metalness: 0.32,
+          transparent: true,
+          opacity: 0.84
+        }),
+        riverBed: new THREE.MeshStandardMaterial({
+          color: '#3f4531',
+          roughness: 0.96,
+          metalness: 0.02
+        }),
+        waterPond: new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.15, metalness: 0.15, transparent: true, opacity: 0.92 }),
+        roofTile: new THREE.MeshStandardMaterial({ color: '#c84b31', roughness: 0.62 }),
+        roofRidge: new THREE.MeshStandardMaterial({ color: '#8f301e', roughness: 0.68 }),
+        templeWood: new THREE.MeshStandardMaterial({ color: '#6e281b', roughness: 0.65 }),
+        templeDoor: new THREE.MeshStandardMaterial({ color: '#3d1710', roughness: 0.72 }),
+        treeTrunk: new THREE.MeshStandardMaterial({ color: '#6b4423', roughness: 0.92 }),
+        foliage1: new THREE.MeshStandardMaterial({ color: '#2f8f2f', roughness: 0.82 }),
+        foliage2: new THREE.MeshStandardMaterial({ color: '#43a839', roughness: 0.8 }),
+        foliage3: new THREE.MeshStandardMaterial({ color: '#5ec248', roughness: 0.78 }),
+        lotusPink: new THREE.MeshStandardMaterial({ color: '#f472b6', roughness: 0.5 }),
+        lotusWhite: new THREE.MeshStandardMaterial({ color: '#fdf2f8', roughness: 0.5 })
+      };
+
+      const modelGroup = new THREE.Group();
+      scene.add(modelGroup);
+
+      function addBox(w, h, d, mat, x, y, z, parent = modelGroup, castShadow = true, receiveShadow = true) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = castShadow;
+        mesh.receiveShadow = receiveShadow;
+        parent.add(mesh);
+        return mesh;
+      }
+
+      function createCurvedRoofTier(width, depth, height, matRoof, matRidge) {
+        const group = new THREE.Group();
+        const geo = new THREE.ConeGeometry(1, height, 4);
+        geo.rotateY(Math.PI / 4);
+        geo.scale(width * 0.72, 1, depth * 0.72);
+        const roof = new THREE.Mesh(geo, matRoof);
+        roof.position.y = height / 2;
+        roof.castShadow = true;
+        roof.receiveShadow = true;
+        group.add(roof);
+
+        const ridgeW = Math.max(width * 0.52, 0.8);
+        const ridge = new THREE.Mesh(new THREE.BoxGeometry(ridgeW, 0.36, 0.38), matRidge);
+        ridge.position.y = height - 0.08;
+        ridge.castShadow = true;
+        group.add(ridge);
+
+        const cornerPositions = [
+          [-width / 2, 0.15, -depth / 2],
+          [width / 2, 0.15, -depth / 2],
+          [-width / 2, 0.15, depth / 2],
+          [width / 2, 0.15, depth / 2]
+        ];
+        cornerPositions.forEach(([cx, cy, cz]) => {
+          const tip = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.9, 5), matRidge);
+          tip.position.set(cx * 0.94, cy + 0.18, cz * 0.94);
+          tip.rotation.x = cz > 0 ? 0.55 : -0.55;
+          tip.rotation.z = cx > 0 ? -0.55 : 0.55;
+          tip.castShadow = true;
+          group.add(tip);
+        });
+
+        [-ridgeW / 2, ridgeW / 2].forEach((rx) => {
+          const endTip = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.95, 4), matRidge);
+          endTip.position.set(rx, height + 0.3, 0);
+          endTip.rotation.z = rx > 0 ? -0.35 : 0.35;
+          endTip.castShadow = true;
+          group.add(endTip);
+        });
+
+        return group;
+      }
+
+      function createStylizedTree(x, z, scale = 1, parent = modelGroup) {
+        const g = new THREE.Group();
+        g.position.set(x, 0, z);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22 * scale, 0.34 * scale, 2.2 * scale, 7), MATS.treeTrunk);
+        trunk.position.y = 1.1 * scale;
+        trunk.castShadow = true;
+        g.add(trunk);
+
+        const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.7 * scale, 3.2 * scale, 7), MATS.foliage1);
+        c1.position.y = 2.9 * scale;
+        c1.castShadow = true;
+        g.add(c1);
+
+        const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.3 * scale, 2.7 * scale, 7), MATS.foliage2);
+        c2.position.y = 4.3 * scale;
+        c2.castShadow = true;
+        g.add(c2);
+
+        const c3 = new THREE.Mesh(new THREE.ConeGeometry(0.85 * scale, 2.0 * scale, 7), MATS.foliage3);
+        c3.position.y = 5.4 * scale;
+        c3.castShadow = true;
+        g.add(c3);
+
+        parent.add(g);
+        return g;
+      }
+
+      function createBush(x, y, z, r = 0.75, parent = modelGroup) {
+        const b = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), MATS.foliage2);
+        b.position.set(x, y + r * 0.55, z);
+        b.scale.set(1.1, 0.85, 1.1);
+        b.castShadow = true;
+        b.receiveShadow = true;
+        parent.add(b);
+      }
+
+      // ============================================================
+      // 3. XÂY DỰNG MÔ HÌNH ĐẾ GỖ (TỶ LỆ 60 × 90)
+      // ============================================================
+      addBox(60, 1.6, 86, MATS.woodFrame, 0, -0.85, 1, modelGroup, false, true);
+      addBox(56.6, 0.3, 82.6, MATS.groundBase, 0, 0.05, 1, modelGroup, false, true);
+
+      // ============================================================
+      // 4. ZONE 9 — SÔNG SẮT
+      // ============================================================
+      const riverZ = 34.5;
+      const riverWidth = 56.6;
+      const riverDepth = 13.5;
+
+      const riverCanvas = document.createElement('canvas');
+      riverCanvas.width = 512;
+      riverCanvas.height = 128;
+      const rCtx = riverCanvas.getContext('2d');
+      const rGrad = rCtx.createLinearGradient(0, 0, 0, riverCanvas.height);
+      rGrad.addColorStop(0.0, '#4f573a');
+      rGrad.addColorStop(0.18, '#365850');
+      rGrad.addColorStop(0.5, '#1e4e5c');
+      rGrad.addColorStop(0.82, '#27545a');
+      rGrad.addColorStop(1.0, '#3e4a38');
+      rCtx.fillStyle = rGrad;
+      rCtx.fillRect(0, 0, riverCanvas.width, riverCanvas.height);
+
+      for (let i = 0; i < 42; i++) {
+        const y = 10 + Math.random() * 108;
+        const x = Math.random() * riverCanvas.width;
+        const len = 35 + Math.random() * 90;
+        rCtx.fillStyle = i % 2 === 0 ? 'rgba(186, 230, 235, 0.09)' : 'rgba(15, 38, 46, 0.14)';
+        rCtx.fillRect(x, y, len, 1.5 + Math.random() * 2);
+      }
+
+      const riverTexture = new THREE.CanvasTexture(riverCanvas);
+      riverTexture.wrapS = THREE.RepeatWrapping;
+      riverTexture.wrapT = THREE.ClampToEdgeWrapping;
+      MATS.waterRiver.map = riverTexture;
+      MATS.waterRiver.color.set('#ffffff');
+      MATS.waterRiver.needsUpdate = true;
+
+      const riverBedMesh = new THREE.Mesh(new THREE.BoxGeometry(riverWidth, 0.25, riverDepth), MATS.riverBed);
+      riverBedMesh.position.set(0, -0.22, riverZ);
+      riverBedMesh.receiveShadow = true;
+      modelGroup.add(riverBedMesh);
+
+      const riverMesh = new THREE.Mesh(new THREE.BoxGeometry(riverWidth, 0.45, riverDepth), MATS.waterRiver);
+      riverMesh.position.set(0, -0.05, riverZ);
+      riverMesh.receiveShadow = true;
+      modelGroup.add(riverMesh);
+
+      addBox(56.6, 0.45, 2.2, MATS.lawnGreen, 0, 0.12, 27.2, modelGroup, false, true);
+
+      const ripples = [];
+      const rippleMat = new THREE.MeshBasicMaterial({ color: '#cbe4e8', transparent: true, opacity: 0.28 });
+      const rippleConfigs = [
+        [-18, 31.8, 7.5], [-10, 35.5, 9.5], [4, 33.2, 6.5], [13, 36.4, 8.5],
+        [-2, 38.0, 10.5], [-20, 37.6, 6.2], [19, 32.0, 5.8], [6, 37.1, 7.2],
+        [-14, 33.6, 8.0], [10, 34.4, 6.0]
+      ];
+      rippleConfigs.forEach(([rx, rz, rw], i) => {
+        const line = new THREE.Mesh(new THREE.BoxGeometry(rw, 0.04, 0.18), rippleMat);
+        line.position.set(rx, 0.2, rz);
+        line.userData = { baseX: rx, speed: 0.35 + (i % 3) * 0.15, phase: i * 1.1 };
+        modelGroup.add(line);
+        ripples.push(line);
+      });
+
+      for (let x = -25.5; x <= 25.5; x += 2.65) {
+        createBush(x, 0.25, 27.3, 0.68 + ((Math.abs(x) * 13) % 3) * 0.08);
+      }
+
+      // ============================================================
+      // 5. ZONE 3 — ĐƯỜNG GIAO THÔNG
+      // ============================================================
+      addBox(56.6, 0.28, 7.6, MATS.asphalt, 0, 0.18, 0.5, modelGroup, false, true);
+      for (let x = -24; x <= 24; x += 6) {
+        addBox(3.4, 0.06, 0.42, MATS.roadLine, x, 0.33, 0.5, modelGroup, false, false);
+      }
+
+      // ============================================================
+      // 6. SÂN TRƯỚC
+      // ============================================================
+      addBox(52.5, 0.25, 21.5, MATS.courtyardBrick, 0, 0.18, 15.2, modelGroup, false, true);
+
+      // ============================================================
+      // 7. ZONE 7 — HỒ SÚNG
+      // ============================================================
+      const pondX = -1.5;
+      const pondZ = 16.5;
+      const pondRim = new THREE.Mesh(new THREE.TorusGeometry(6.3, 0.52, 12, 48), MATS.stoneLight);
+      pondRim.rotation.x = Math.PI / 2;
+      pondRim.position.set(pondX, 0.48, pondZ);
+      pondRim.castShadow = true;
+      pondRim.receiveShadow = true;
+      modelGroup.add(pondRim);
+
+      const pondWater = new THREE.Mesh(new THREE.CylinderGeometry(6.05, 6.05, 0.3, 40), MATS.waterPond);
+      pondWater.position.set(pondX, 0.34, pondZ);
+      pondWater.receiveShadow = true;
+      modelGroup.add(pondWater);
+
+      const lilyPads = [
+        [-2.2, -1.5, 1.15], [-0.4, -2.1, 0.9], [1.9, -0.9, 1.05], [-3.0, 0.8, 0.85],
+        [-0.8, 1.3, 1.25], [2.1, 1.6, 0.95], [0.5, 0.1, 1.0], [-1.7, 2.7, 0.78]
+      ];
+      lilyPads.forEach(([lx, lz, lr], idx) => {
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(lr, lr, 0.08, 14), MATS.foliage3);
+        pad.position.set(pondX + lx, 0.52, pondZ + lz);
+        modelGroup.add(pad);
+        if (idx % 2 === 0) {
+          const blossom = new THREE.Mesh(
+            new THREE.DodecahedronGeometry(0.32, 0),
+            idx % 4 === 0 ? MATS.lotusPink : MATS.lotusWhite
+          );
+          blossom.position.set(pondX + lx + 0.12, 0.68, pondZ + lz - 0.1);
+          modelGroup.add(blossom);
+        }
+      });
+
+      // ============================================================
+      // 8. ZONE 6 — CÂY ĐA BÁC HỒ
+      // ============================================================
+      const banyanX = -14.5;
+      const banyanZ = 16.8;
+      addBox(15, 0.35, 12.2, MATS.lawnGreen, banyanX, 0.25, banyanZ, modelGroup, false, true);
+      addBox(15.4, 0.42, 0.4, MATS.stoneLight, banyanX, 0.32, banyanZ + 6.1);
+      addBox(15.4, 0.42, 0.4, MATS.stoneLight, banyanX, 0.32, banyanZ - 6.1);
+      addBox(0.4, 0.42, 12.2, MATS.stoneLight, banyanX - 7.5, 0.32, banyanZ);
+      addBox(0.4, 0.42, 12.2, MATS.stoneLight, banyanX + 7.5, 0.32, banyanZ);
+
+      const banyanGroup = new THREE.Group();
+      banyanGroup.position.set(banyanX, 0.4, banyanZ - 0.4);
+      const mainTrunk = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2.35, 5.2, 9), MATS.treeTrunk);
+      mainTrunk.position.y = 2.6;
+      mainTrunk.castShadow = true;
+      banyanGroup.add(mainTrunk);
+
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        const propRoot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.48, 4.4, 6), MATS.treeTrunk);
+        propRoot.position.set(Math.cos(ang) * 2.1, 2.1, Math.sin(ang) * 1.9);
+        propRoot.rotation.z = Math.cos(ang) * 0.22;
+        propRoot.rotation.x = -Math.sin(ang) * 0.22;
+        propRoot.castShadow = true;
+        banyanGroup.add(propRoot);
+      }
+
+      const canopyParts = [
+        [0, 6.8, 0, 5.2, 0.72, MATS.foliage1],
+        [-3.6, 5.8, 1.4, 3.6, 0.78, MATS.foliage2],
+        [3.4, 5.9, 1.6, 3.5, 0.75, MATS.foliage2],
+        [-2.8, 6.2, -2.5, 3.7, 0.75, MATS.foliage1],
+        [2.9, 6.1, -2.2, 3.6, 0.78, MATS.foliage1],
+        [0.4, 8.6, 0.3, 4.0, 0.7, MATS.foliage3],
+        [-1.8, 8.2, 1.2, 3.0, 0.72, MATS.foliage3],
+        [2.1, 7.9, -0.5, 3.1, 0.72, MATS.foliage2]
+      ];
+      canopyParts.forEach(([cx, cy, cz, cr, sy, mat]) => {
+        const leaf = new THREE.Mesh(new THREE.DodecahedronGeometry(cr, 1), mat);
+        leaf.position.set(cx, cy, cz);
+        leaf.scale.set(1.15, sy, 1.05);
+        leaf.castShadow = true;
+        leaf.receiveShadow = true;
+        banyanGroup.add(leaf);
+      });
+      modelGroup.add(banyanGroup);
+
+      // ============================================================
+      // 9. ZONE 5 — NHÀ BIA
+      // ============================================================
+      const biaX = 11.5;
+      const biaZ = 17.0;
+      const biaGroup = new THREE.Group();
+      biaGroup.position.set(biaX, 0.3, biaZ);
+
+      addBox(8.6, 0.85, 8.6, MATS.stoneLight, 0, 0.42, 0, biaGroup);
+      addBox(7.8, 0.45, 7.8, MATS.stoneMid, 0, 1.0, 0, biaGroup);
+      for (let s = 0; s < 3; s++) {
+        addBox(3.4, 0.28, 0.6, MATS.stoneLight, 0, 0.14 + s * 0.28, 4.5 + (2 - s) * 0.55, biaGroup);
+      }
+
+      const pillarOffsets = [[-2.7, -2.7], [2.7, -2.7], [-2.7, 2.7], [2.7, 2.7]];
+      pillarOffsets.forEach(([px, pz]) => {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 3.6, 10), MATS.templeWood);
+        col.position.set(px, 2.9, pz);
+        col.castShadow = true;
+        biaGroup.add(col);
+      });
+
+      addBox(1.8, 2.5, 0.45, MATS.stoneDark, 0, 2.35, 0, biaGroup);
+      addBox(2.2, 0.45, 0.85, MATS.stoneMid, 0, 1.25, 0, biaGroup);
+
+      const biaRoof1 = createCurvedRoofTier(10.6, 10.6, 2.1, MATS.roofTile, MATS.roofRidge);
+      biaRoof1.position.y = 4.35;
+      biaGroup.add(biaRoof1);
+
+      addBox(4.8, 0.9, 4.8, MATS.templeWood, 0, 5.7, 0, biaGroup);
+
+      const biaRoof2 = createCurvedRoofTier(7.2, 7.2, 2.0, MATS.roofTile, MATS.roofRidge);
+      biaRoof2.position.y = 6.0;
+      biaGroup.add(biaRoof2);
+
+      modelGroup.add(biaGroup);
+
+      // ============================================================
+      // 10. KHU ĐỀN THỜ PHÍA SAU
+      // ============================================================
+      addBox(52.5, 0.3, 33.5, MATS.courtyardBrick, 0, 0.18, -21.0, modelGroup, false, true);
+      addBox(7.2, 0.25, 22.0, MATS.redBrickPath, 0, 0.32, -14.8, modelGroup, false, true);
+      [-10.8, 10.8].forEach((lx) => {
+        addBox(11.6, 0.22, 13.5, MATS.lawnGreen, lx, 0.30, -13.8, modelGroup, false, true);
+        addBox(12.0, 0.26, 0.35, MATS.stoneLight, lx, 0.32, -7.0);
+        addBox(12.0, 0.26, 0.35, MATS.stoneLight, lx, 0.32, -20.6);
+      });
+
+      const templeZ = -28.0;
+      const templeGroup = new THREE.Group();
+      templeGroup.position.set(0, 0.3, templeZ);
+
+      addBox(27.0, 1.35, 13.5, MATS.stoneLight, 0, 0.68, 0, templeGroup);
+      addBox(25.2, 0.45, 11.8, MATS.stoneMid, 0, 1.5, 0, templeGroup);
+      for (let s = 0; s < 4; s++) {
+        addBox(7.6, 0.3, 0.7, MATS.stoneLight, 0, 0.15 + s * 0.3, 7.2 + (3 - s) * 0.65, templeGroup);
+      }
+
+      addBox(21.5, 4.4, 8.2, MATS.templeWood, 0, 3.85, -0.4, templeGroup);
+      for (let i = -3; i <= 3; i++) {
+        addBox(2.2, 3.0, 0.25, MATS.templeDoor, i * 2.8, 3.3, 3.72, templeGroup);
+      }
+      for (let i = -3.5; i <= 3.5; i += 1) {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 4.5, 10), MATS.templeWood);
+        col.position.set(i * 3.05, 3.9, 4.5);
+        col.castShadow = true;
+        templeGroup.add(col);
+      }
+
+      const tRoof1 = createCurvedRoofTier(27.8, 13.6, 3.0, MATS.roofTile, MATS.roofRidge);
+      tRoof1.position.y = 5.75;
+      templeGroup.add(tRoof1);
+
+      addBox(16.8, 1.25, 6.2, MATS.templeWood, 0, 7.75, 0, templeGroup);
+
+      const tRoof2 = createCurvedRoofTier(20.6, 9.6, 3.2, MATS.roofTile, MATS.roofRidge);
+      tRoof2.position.y = 8.15;
+      templeGroup.add(tRoof2);
+
+      modelGroup.add(templeGroup);
+
+      // ============================================================
+      // 11. ZONE 8 — TƯỜNG RÀO, CỔNG CHÍNH, NGHI MÔN ĐÁ & BÌNH PHONG ĐÁ
+      // ============================================================
+      function createStonePillar(x, z, h = 4.2, w = 0.95) {
+        addBox(w, h, w, MATS.stoneLight, x, h / 2 + 0.2, z);
+        addBox(w * 1.28, 0.35, w * 1.28, MATS.stoneMid, x, h + 0.35, z);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(w * 0.55, 0.65, 4), MATS.stoneMid);
+        cap.rotation.y = Math.PI / 4;
+        cap.position.set(x, h + 0.85, z);
+        cap.castShadow = true;
+        modelGroup.add(cap);
+      }
+
+      function createWallSegment(x1, z1, x2, z2, h = 1.65) {
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const len = Math.sqrt(dx * dx + dz * dz);
+        const cx = (x1 + x2) / 2;
+        const cz = (z1 + z2) / 2;
+        const ang = Math.atan2(dx, dz);
+        const wall = addBox(0.55, h, len, MATS.stoneLight, cx, h / 2 + 0.2, cz);
+        wall.rotation.y = ang;
+      }
+
+      createWallSegment(-26.5, 25.8, 26.5, 25.8, 1.45);
+      for (let x = -26.5; x <= 26.5; x += 6.625) {
+        addBox(0.9, 2.0, 0.9, MATS.stoneMid, x, 1.15, 25.8);
+      }
+
+      createWallSegment(-26.5, 25.8, -26.5, 4.6, 1.65);
+      createWallSegment(26.5, 25.8, 26.5, 4.6, 1.65);
+      createWallSegment(-26.5, -3.5, -26.5, -37.5, 1.65);
+      createWallSegment(26.5, -3.5, 26.5, -37.5, 1.65);
+      createWallSegment(-26.5, -37.5, 26.5, -37.5, 1.65);
+
+      [-6.8, -2.5, 2.5, 6.8].forEach((px, idx) => {
+        createStonePillar(px, 4.8, idx === 1 || idx === 2 ? 5.2 : 4.2, idx === 1 || idx === 2 ? 1.05 : 0.85);
+      });
+      createWallSegment(-26.5, 4.8, -6.8, 4.8, 1.5);
+      createWallSegment(6.8, 4.8, 26.5, 4.8, 1.5);
+
+      const nghiMonX = [-15.5, -12.0, -8.5, -5.2, -2.2, 2.2, 5.2, 8.5, 12.0, 15.5];
+      nghiMonX.forEach((px) => {
+        const isCenter = Math.abs(px) <= 2.5;
+        createStonePillar(px, -3.8, isCenter ? 4.8 : 3.6, isCenter ? 0.92 : 0.72);
+      });
+      createWallSegment(-26.5, -3.8, -15.5, -3.8, 1.45);
+      createWallSegment(15.5, -3.8, 26.5, -3.8, 1.45);
+
+      addBox(9.0, 3.0, 0.75, MATS.stoneLight, 0, 1.75, -6.2);
+      addBox(9.5, 0.4, 1.1, MATS.stoneMid, 0, 3.4, -6.2);
+      addBox(9.5, 0.45, 1.2, MATS.stoneMid, 0, 0.42, -6.2);
+
+      // Bảng khắc chữ trên bình phong đá
+      const plaqueCanvas = document.createElement('canvas');
+      plaqueCanvas.width = 1024;
+      plaqueCanvas.height = 320;
+      const pCtx = plaqueCanvas.getContext('2d');
+
+      const pGrad = pCtx.createLinearGradient(0, 0, 0, plaqueCanvas.height);
+      pGrad.addColorStop(0, '#c8cfd8');
+      pGrad.addColorStop(0.5, '#b8c0cb');
+      pGrad.addColorStop(1, '#aeb7c4');
+      pCtx.fillStyle = pGrad;
+      pCtx.fillRect(0, 0, plaqueCanvas.width, plaqueCanvas.height);
+
+      for (let i = 0; i < 2200; i++) {
+        const gx = Math.random() * plaqueCanvas.width;
+        const gy = Math.random() * plaqueCanvas.height;
+        const r = Math.random() * 1.8;
+        pCtx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(71,85,105,0.12)';
+        pCtx.fillRect(gx, gy, r, r);
+      }
+
+      pCtx.save();
+      pCtx.shadowColor = 'rgba(30, 41, 59, 0.55)';
+      pCtx.shadowBlur = 4;
+      pCtx.shadowOffsetX = 2;
+      pCtx.shadowOffsetY = 3;
+      pCtx.strokeStyle = '#e2e8f0';
+      pCtx.lineWidth = 10;
+      pCtx.strokeRect(22, 22, plaqueCanvas.width - 44, plaqueCanvas.height - 44);
+      pCtx.restore();
+
+      pCtx.save();
+      pCtx.shadowColor = 'rgba(255, 255, 255, 0.65)';
+      pCtx.shadowBlur = 2;
+      pCtx.shadowOffsetX = -1;
+      pCtx.shadowOffsetY = -1;
+      pCtx.strokeStyle = '#94a3b8';
+      pCtx.lineWidth = 4;
+      pCtx.strokeRect(38, 38, plaqueCanvas.width - 76, plaqueCanvas.height - 76);
+      pCtx.restore();
+
+      const corners = [
+        [38, 38], [plaqueCanvas.width - 38, 38],
+        [38, plaqueCanvas.height - 38], [plaqueCanvas.width - 38, plaqueCanvas.height - 38]
+      ];
+      corners.forEach(([cx, cy]) => {
+        pCtx.fillStyle = '#dce3ec';
+        pCtx.strokeStyle = '#64748b';
+        pCtx.lineWidth = 2;
+        pCtx.beginPath();
+        pCtx.arc(cx, cy, 10, 0, Math.PI * 2);
+        pCtx.fill();
+        pCtx.stroke();
+      });
+
+      pCtx.textAlign = 'center';
+      pCtx.textBaseline = 'middle';
+
+      function drawCarvedText(text, y, fontSize) {
+        pCtx.font = `800 ${fontSize}px "Inter", "Times New Roman", serif`;
+        pCtx.save();
+        pCtx.fillStyle = '#525d6d';
+        pCtx.fillText(text, plaqueCanvas.width / 2 + 3.5, y + 4);
+        pCtx.restore();
+        pCtx.save();
+        pCtx.fillStyle = '#f8fafc';
+        pCtx.fillText(text, plaqueCanvas.width / 2 - 2, y - 2);
+        pCtx.restore();
+        pCtx.save();
+        pCtx.fillStyle = '#d3dae3';
+        pCtx.strokeStyle = '#8b95a5';
+        pCtx.lineWidth = 1.5;
+        pCtx.fillText(text, plaqueCanvas.width / 2, y);
+        pCtx.strokeText(text, plaqueCanvas.width / 2, y);
+        pCtx.restore();
+      }
+
+      drawCarvedText('KHÔNG CÓ GÌ QUÝ HƠN', plaqueCanvas.height * 0.37, 54);
+      drawCarvedText('ĐỘC LẬP TỰ DO', plaqueCanvas.height * 0.67, 58);
+
+      const plaqueTex = new THREE.CanvasTexture(plaqueCanvas);
+      plaqueTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      const plaqueMat = new THREE.MeshStandardMaterial({
+        map: plaqueTex,
+        bumpMap: plaqueTex,
+        bumpScale: 0.14,
+        roughness: 0.72,
+        metalness: 0.05
+      });
+      const plaqueMesh = new THREE.Mesh(new THREE.PlaneGeometry(7.9, 2.35), plaqueMat);
+      plaqueMesh.position.set(0, 1.85, -6.59);
+      plaqueMesh.rotation.y = Math.PI;
+      modelGroup.add(plaqueMesh);
+
+      // ============================================================
+      // 2 CỘT CỜ TỔ QUỐC VIỆT NAM
+      // ============================================================
+      const vnFlagCanvas = document.createElement('canvas');
+      vnFlagCanvas.width = 512;
+      vnFlagCanvas.height = 340;
+      const fCtx = vnFlagCanvas.getContext('2d');
+      fCtx.fillStyle = '#da251d';
+      fCtx.fillRect(0, 0, vnFlagCanvas.width, vnFlagCanvas.height);
+
+      function drawFivePointStar(ctx, cx, cy, outerR, innerR, color) {
+        let rot = (Math.PI / 2) * 3;
+        const step = Math.PI / 5;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - outerR);
+        for (let i = 0; i < 5; i++) {
+          ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
+          rot += step;
+          ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
+          rot += step;
+        }
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      drawFivePointStar(fCtx, 256, 170, 92, 36, '#ffdd00');
+
+      const vnFlagTex = new THREE.CanvasTexture(vnFlagCanvas);
+      vnFlagTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+      const flagMat = new THREE.MeshStandardMaterial({
+        map: vnFlagTex,
+        side: THREE.DoubleSide,
+        roughness: 0.58,
+        metalness: 0.04
+      });
+      const poleSteelMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.78, roughness: 0.25 });
+      const goldFinialMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', metalness: 0.85, roughness: 0.2 });
+
+      const animatedFlags = [];
+      function createFlagpole(x, z, flagDir = 1) {
+        const g = new THREE.Group();
+        g.position.set(x, 0.3, z);
+
+        addBox(2.0, 0.38, 2.0, MATS.stoneLight, 0, 0.19, 0, g);
+        addBox(1.4, 0.42, 1.4, MATS.stoneMid, 0, 0.59, 0, g);
+        addBox(0.9, 0.35, 0.9, MATS.stoneLight, 0, 0.96, 0, g);
+
+        const poleH = 9.2;
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, poleH, 12), poleSteelMat);
+        pole.position.y = 1.0 + poleH / 2;
+        pole.castShadow = true;
+        g.add(pole);
+
+        const finial = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 14), goldFinialMat);
+        finial.position.y = 1.0 + poleH + 0.16;
+        finial.castShadow = true;
+        g.add(finial);
+
+        const flagW = 3.2;
+        const flagH = 2.1;
+        const flagGeo = new THREE.PlaneGeometry(flagW, flagH, 18, 8);
+        flagGeo.translate(flagDir * (flagW / 2), 0, 0);
+        const flagMesh = new THREE.Mesh(flagGeo, flagMat);
+        flagMesh.position.set(flagDir * 0.08, 1.0 + poleH - flagH / 2 - 0.15, 0);
+        flagMesh.castShadow = true;
+        g.add(flagMesh);
+
+        const posAttr = flagGeo.attributes.position;
+        const baseZ = new Float32Array(posAttr.count);
+        for (let i = 0; i < posAttr.count; i++) {
+          baseZ[i] = posAttr.getZ(i);
+        }
+        animatedFlags.push({ mesh: flagMesh, baseZ, flagW, flagDir });
+
+        modelGroup.add(g);
+      }
+
+      createFlagpole(-5.8, -19.2, 1);
+      createFlagpole(5.8, -19.2, 1);
+
+      // Hồ bán nguyệt
+      const semiPondGroup = new THREE.Group();
+      semiPondGroup.position.set(0, 0.34, -6.75);
+      const semiRadius = 4.6;
+
+      const semiWaterMat = new THREE.MeshStandardMaterial({
+        color: '#237a84',
+        roughness: 0.14,
+        metalness: 0.28,
+        transparent: true,
+        opacity: 0.88
+      });
+      const semiWaterGeo = new THREE.CylinderGeometry(
+        semiRadius - 0.18,
+        semiRadius - 0.18,
+        0.22,
+        40,
+        1,
+        false,
+        Math.PI / 2,
+        Math.PI
+      );
+      const semiWater = new THREE.Mesh(semiWaterGeo, semiWaterMat);
+      semiWater.position.y = 0.06;
+      semiWater.receiveShadow = true;
+      semiPondGroup.add(semiWater);
+
+      const semiRimArc = new THREE.Mesh(
+        new THREE.TorusGeometry(semiRadius, 0.34, 12, 40, Math.PI),
+        MATS.stoneLight
+      );
+      semiRimArc.rotation.x = Math.PI / 2;
+      semiRimArc.rotation.z = Math.PI;
+      semiRimArc.position.y = 0.18;
+      semiRimArc.castShadow = true;
+      semiRimArc.receiveShadow = true;
+      semiPondGroup.add(semiRimArc);
+
+      const semiRimBack = new THREE.Mesh(
+        new THREE.BoxGeometry(semiRadius * 2 + 0.68, 0.44, 0.56),
+        MATS.stoneLight
+      );
+      semiRimBack.position.set(0, 0.18, 0);
+      semiRimBack.castShadow = true;
+      semiRimBack.receiveShadow = true;
+      semiPondGroup.add(semiRimBack);
+
+      const semiLilies = [
+        [-2.3, -1.2, 0.68], [-0.9, -2.5, 0.58], [0.8, -2.8, 0.72],
+        [2.4, -1.3, 0.62], [0.1, -1.3, 0.54], [-1.4, -0.9, 0.48],
+        [1.5, -1.9, 0.56]
+      ];
+      semiLilies.forEach(([lx, lz, lr], idx) => {
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(lr, lr, 0.06, 12), MATS.foliage3);
+        pad.position.set(lx, 0.2, lz);
+        semiPondGroup.add(pad);
+
+        if (idx % 2 === 0) {
+          const blossom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), MATS.lotusPink);
+          blossom.position.set(lx + 0.08, 0.34, lz - 0.06);
+          semiPondGroup.add(blossom);
+        }
+      });
+      modelGroup.add(semiPondGroup);
+
+      // ============================================================
+      // 12. ZONE 4 — KHU SÂN VƯỜN & CÂY XANH HAI BÊN
+      // ============================================================
+      createStylizedTree(21.5, 12.0, 1.15);
+      createStylizedTree(22.2, 16.5, 1.05);
+      createStylizedTree(21.2, 21.0, 1.2);
+      createStylizedTree(18.5, 22.8, 0.92);
+
+      createStylizedTree(-22.5, 22.0, 1.05);
+      createStylizedTree(-23.2, 16.8, 0.95);
+      createStylizedTree(-22.0, 10.5, 1.1);
+
+      const rearLeftTrees = [[-22.5, -8], [-21.0, -12.5], [-22.8, -24.5], [-20.8, -28.5], [-22.2, -32.0], [-17.5, -34.0]];
+      const rearRightTrees = [[22.5, -8], [21.0, -12.5], [22.8, -24.5], [20.8, -28.5], [22.2, -32.0], [17.5, -34.0]];
+      rearLeftTrees.forEach(([tx, tz], i) => createStylizedTree(tx, tz, 1.0 + (i % 3) * 0.14));
+      rearRightTrees.forEach(([tx, tz], i) => createStylizedTree(tx, tz, 1.0 + ((i + 1) % 3) * 0.14));
+
+      function createSideLotusPond(x, z, radius = 3.1) {
+        const g = new THREE.Group();
+        g.position.set(x, 0.32, z);
+
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.32, 12, 36), MATS.stoneLight);
+        rim.rotation.x = Math.PI / 2;
+        rim.position.y = 0.2;
+        rim.castShadow = true;
+        rim.receiveShadow = true;
+        g.add(rim);
+
+        const waterMat = new THREE.MeshStandardMaterial({
+          color: '#237a84',
+          roughness: 0.14,
+          metalness: 0.26,
+          transparent: true,
+          opacity: 0.9
+        });
+        const water = new THREE.Mesh(new THREE.CylinderGeometry(radius - 0.16, radius - 0.16, 0.22, 32), waterMat);
+        water.position.y = 0.08;
+        water.receiveShadow = true;
+        g.add(water);
+
+        const pads = [
+          [-1.1, -0.7, 0.58], [0.9, -0.9, 0.52], [-0.4, 1.1, 0.62],
+          [1.2, 0.7, 0.48], [0.1, -0.1, 0.5]
+        ];
+        pads.forEach(([lx, lz, lr], idx) => {
+          const pad = new THREE.Mesh(new THREE.CylinderGeometry(lr, lr, 0.06, 12), MATS.foliage3);
+          pad.position.set(lx, 0.21, lz);
+          g.add(pad);
+          if (idx % 2 === 0) {
+            const blossom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), MATS.lotusPink);
+            blossom.position.set(lx + 0.08, 0.35, lz - 0.05);
+            g.add(blossom);
+          }
+        });
+        modelGroup.add(g);
+      }
+
+      createSideLotusPond(-21.5, -18.5, 3.1);
+      createSideLotusPond(21.5, -18.5, 3.1);
+
+      addBox(6.8, 0.22, 28, MATS.lawnDark, -22.2, 0.30, -21, modelGroup, false, true);
+      addBox(6.8, 0.22, 28, MATS.lawnDark, 22.2, 0.30, -21, modelGroup, false, true);
+
+      // ============================================================
+      // 13. GIAO DIỆN PHÂN KHU, NHÃN 3D & CHUYỂN ĐỘNG CAMERA MƯỢT
+      // ============================================================
+      const zonesListEl = document.getElementById('zones-list');
+      const pinsLayerEl = document.getElementById('pins-layer');
+      const detailCardEl = document.getElementById('detail-card');
+      const detailBadgeEl = document.getElementById('detail-badge');
+      const detailTitleEl = document.getElementById('detail-title');
+      const detailSubtitleEl = document.getElementById('detail-subtitle');
+      const detailDescEl = document.getElementById('detail-desc');
+      const detailSpecsEl = document.getElementById('detail-specs');
+      const btnReset = document.getElementById('btn-reset');
+      const btnToggleLabels = document.getElementById('btn-toggle-labels');
+      const toggleLabelsText = document.getElementById('toggle-labels-text');
+      const btnCloseDetail = document.getElementById('btn-close-detail');
+      const zonesPanelEl = document.getElementById('zones-panel');
+      const zonesPanelHeaderEl = document.getElementById('zones-panel-header');
+      const btnToggleZones = document.getElementById('btn-toggle-zones');
+      const iconToggleZones = document.getElementById('icon-toggle-zones');
+      const infoPanelEl = document.getElementById('info-panel');
+      const infoSubtitleEl = document.getElementById('info-subtitle');
+      const infoBodyEl = document.getElementById('info-body');
+      const btnToggleInfo = document.getElementById('btn-toggle-info');
+      const iconToggleInfo = document.getElementById('icon-toggle-info');
+
+      let zonesCollapsed = false;
+      let infoCollapsed = false;
+      let activeZoneId = null;
+      let labelsVisible = true;
+      let isAnimatingCamera = false;
+      const desiredCamPos = new THREE.Vector3().copy(initialCam.pos);
+      const desiredTarget = new THREE.Vector3().copy(initialCam.target);
+
+      const pinElements = {};
+      const listElements = {};
+
+      function setZonesCollapsed(collapsed) {
+        zonesCollapsed = collapsed;
+        btnToggleZones.setAttribute('aria-expanded', String(!zonesCollapsed));
+        zonesListEl.classList.toggle('hidden', zonesCollapsed);
+        zonesPanelHeaderEl.classList.toggle('border-b', !zonesCollapsed);
+        zonesPanelHeaderEl.classList.toggle('pb-2.5', !zonesCollapsed);
+        zonesPanelHeaderEl.classList.toggle('mb-2', !zonesCollapsed);
+        zonesPanelEl.classList.toggle('p-2', zonesCollapsed);
+        zonesPanelEl.classList.toggle('sm:p-2.5', zonesCollapsed);
+        zonesPanelEl.classList.toggle('p-3', !zonesCollapsed);
+        zonesPanelEl.classList.toggle('sm:p-3.5', !zonesCollapsed);
+        zonesPanelEl.classList.toggle('is-collapsed', zonesCollapsed);
+        iconToggleZones.style.transform = zonesCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)';
+      }
+
+      function setInfoCollapsed(collapsed) {
+        infoCollapsed = collapsed;
+        btnToggleInfo.setAttribute('aria-expanded', String(!infoCollapsed));
+        infoBodyEl.classList.toggle('hidden', infoCollapsed);
+        infoSubtitleEl.classList.toggle('hidden', infoCollapsed);
+        infoPanelEl.classList.toggle('p-2', infoCollapsed);
+        infoPanelEl.classList.toggle('sm:p-2.5', infoCollapsed);
+        infoPanelEl.classList.toggle('p-3.5', !infoCollapsed);
+        infoPanelEl.classList.toggle('sm:p-4', !infoCollapsed);
+        infoPanelEl.classList.toggle('is-collapsed', infoCollapsed);
+        iconToggleInfo.style.transform = infoCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)';
+      }
+
+      if (isMobileDevice()) {
+        setInfoCollapsed(true);
+        setZonesCollapsed(true);
+      }
+
+      ZONES.forEach((zone) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'zone-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl border border-transparent text-left cursor-pointer';
+        btn.innerHTML = `
+          <span class="w-6 h-6 rounded-full flex items-center justify-center text-xs font-extrabold text-white shadow flex-shrink-0" style="background:${zone.color}">
+            ${zone.id}
+          </span>
+          <span class="text-xs font-semibold text-slate-100 leading-tight truncate">${zone.name}</span>
+        `;
+        btn.addEventListener('click', () => {
+          focusZone(zone.id);
+          if (isMobileDevice()) {
+            setZonesCollapsed(true);
+          }
+        });
+        zonesListEl.appendChild(btn);
+        listElements[zone.id] = btn;
+
+        const pin = document.createElement('div');
+        pin.className = 'pin-marker';
+        pin.innerHTML = `
+          <span class="pin-num" style="background:${zone.color}">${zone.id}</span>
+          <span class="pin-label">${zone.shortLabel}</span>
+        `;
+        pin.addEventListener('click', (e) => {
+          e.stopPropagation();
+          focusZone(zone.id);
+        });
+        pinsLayerEl.appendChild(pin);
+        pinElements[zone.id] = pin;
+      });
+
+      function focusZone(id) {
+        const zone = ZONES.find((z) => z.id === id);
+        if (!zone) return;
+        activeZoneId = id;
+
+        ZONES.forEach((z) => {
+          listElements[z.id].classList.toggle('active', z.id === id);
+          pinElements[z.id].classList.toggle('active', z.id === id);
+        });
+
+        detailBadgeEl.style.background = zone.color;
+        detailBadgeEl.textContent = zone.id;
+        detailTitleEl.textContent = zone.name;
+        detailSubtitleEl.textContent = zone.subtitle;
+        detailDescEl.textContent = zone.description;
+        detailSpecsEl.innerHTML = zone.specs
+          .map((s) => `<li class="flex items-start gap-2"><span class="text-amber-400 mt-0.5">•</span><span>${s}</span></li>`)
+          .join('');
+        detailCardEl.classList.remove('hidden');
+
+        if (isMobileDevice()) {
+          setInfoCollapsed(true);
+          setZonesCollapsed(true);
+        }
+
+        desiredCamPos.copy(adjustCamForScreen(zone.camPos, zone.target));
+        desiredTarget.copy(zone.target);
+        isAnimatingCamera = true;
+      }
+
+      function resetView() {
+        activeZoneId = null;
+        ZONES.forEach((z) => {
+          listElements[z.id].classList.remove('active');
+          pinElements[z.id].classList.remove('active');
+        });
+        detailCardEl.classList.add('hidden');
+        const camDef = getDefaultCam();
+        desiredCamPos.copy(camDef.pos);
+        desiredTarget.copy(camDef.target);
+        isAnimatingCamera = true;
+      }
+
+      btnReset.addEventListener('click', resetView);
+      btnCloseDetail.addEventListener('click', () => {
+        detailCardEl.classList.add('hidden');
+      });
+
+      btnToggleLabels.addEventListener('click', () => {
+        labelsVisible = !labelsVisible;
+        pinsLayerEl.style.display = labelsVisible ? 'block' : 'none';
+        toggleLabelsText.textContent = labelsVisible ? 'Ẩn nhãn' : 'Hiện nhãn';
+      });
+
+      btnToggleZones.addEventListener('click', () => {
+        const nextState = !zonesCollapsed;
+        setZonesCollapsed(nextState);
+        if (!nextState && isMobileDevice()) {
+          setInfoCollapsed(true);
+        }
+      });
+
+      btnToggleInfo.addEventListener('click', () => {
+        const nextState = !infoCollapsed;
+        setInfoCollapsed(nextState);
+        if (!nextState && isMobileDevice()) {
+          setZonesCollapsed(true);
+        }
+      });
+
+      controls.addEventListener('start', () => {
+        isAnimatingCamera = false;
+      });
+
+      // ============================================================
+      // 14. CẬP NHẬT VỊ TRÍ NHÃN 3D TRÊN MÀN HÌNH
+      // ============================================================
+      const tempVec = new THREE.Vector3();
+      function updatePins() {
+        if (!labelsVisible) return;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        ZONES.forEach((zone) => {
+          tempVec.copy(zone.pinPos);
+          tempVec.project(camera);
+          const pin = pinElements[zone.id];
+          if (tempVec.z > 1) {
+            pin.style.opacity = '0';
+            pin.style.pointerEvents = 'none';
+          } else {
+            const x = (tempVec.x * 0.5 + 0.5) * w;
+            const y = (-tempVec.y * 0.5 + 0.5) * h;
+            pin.style.opacity = '1';
+            pin.style.pointerEvents = 'auto';
+            pin.style.transform = `translate(-50%, -100%) translate(${x}px, ${y}px)`;
+          }
+        });
+      }
+
+      // ============================================================
+      // 15. VÒNG LẶP RENDER & RESIZE
+      // ============================================================
+      const clock = new THREE.Clock();
+      function animate() {
+        requestAnimationFrame(animate);
+        const t = clock.getElapsedTime();
+
+        ripples.forEach((line) => {
+          const { baseX, speed, phase } = line.userData;
+          line.position.x = baseX + Math.sin(t * speed + phase) * 1.4;
+        });
+
+        animatedFlags.forEach((f, idx) => {
+          const posAttr = f.mesh.geometry.attributes.position;
+          const phaseOffset = idx * 0.9;
+          for (let i = 0; i < posAttr.count; i++) {
+            const x = posAttr.getX(i);
+            const y = posAttr.getY(i);
+            const dist = Math.abs(x) / f.flagW;
+            const wave =
+              Math.sin(dist * 4.5 - t * 3.6 + phaseOffset) * 0.22 * dist +
+              Math.sin(y * 1.8 - t * 2.4 + phaseOffset) * 0.05 * dist;
+            posAttr.setZ(i, f.baseZ[i] + wave);
+          }
+          posAttr.needsUpdate = true;
+        });
+
+        if (isAnimatingCamera) {
+          camera.position.lerp(desiredCamPos, 0.065);
+          controls.target.lerp(desiredTarget, 0.065);
+          if (
+            camera.position.distanceTo(desiredCamPos) < 0.15 &&
+            controls.target.distanceTo(desiredTarget) < 0.15
+          ) {
+            isAnimatingCamera = false;
+          }
+        }
+
+        controls.update();
+        updatePins();
+        renderer.render(scene, camera);
+      }
+
+      function handleResize() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(w, h);
+      }
+
+      window.addEventListener('resize', handleResize);
+      window.addEventListener('orientationchange', () => {
+        setTimeout(() => {
+          handleResize();
+          if (activeZoneId === null) {
+            const camDef = getDefaultCam();
+            desiredCamPos.copy(camDef.pos);
+            desiredTarget.copy(camDef.target);
+            isAnimatingCamera = true;
+          }
+        }, 180);
+      });
+
+      window.onload = function () {
+        animate();
+      };
+    })();
+  </script>
+</body>
+</html>
